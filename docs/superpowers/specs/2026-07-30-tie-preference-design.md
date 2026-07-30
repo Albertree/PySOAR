@@ -135,16 +135,20 @@ observe 1회 = 4 cycle(observe ONC → substate → select → fold+observe).
 
 ```
 imp ∈ {TIE, CONFLICT, CONSTRAINT_FAILURE}
-  ├ stack 의 **바로 다음 칸**(goal 의 직속 substate)이 같은 impasse word + 같은 attr 인가?
-  │    예 → _update_items(sub, cands)                  후보만 갱신 (substate 중복 생성 금지)
-  └ 아니오
-       → create_substate(goal, imp, "operator", cands)
+  → create_substate(goal, imp, "operator", cands)
   → emit substate 이벤트
   → 새 substate 는 operator 없음 → 이 사이클 APPLY 비어 있음 → OUTPUT → continue
 ```
 
-판정은 커널 `_substate_matches(index, imp, attr)`(`arbor/soar/agent.py:366`)와 동일하게
-**직속 substate 하나만** 본다(스택 전체 탐색이 아니다). impasse 비교는 `_IMPASSE_WORD` 기준이다.
+**중복 생성 가드는 필요 없다 (정정 2026-07-30).** `ArborAgent.run` 은 커널 `step()` 과 달리 goal
+스택을 top-down 으로 훑지 않고 **항상 `stack[-1]` 하나만 결정한다**(`arbor/agent.py:354`).
+따라서 TIE substate 가 존재하는 동안 그 부모의 TIE 는 다시 결정되지 않으며, substate 가 중복
+생성될 경로 자체가 없다. 커널 `_substate_matches`/`_update_items` 를 run 루프에 옮기는 것은
+도달 불가능한 방어 코드가 되므로 **넣지 않는다**(YAGNI).
+
+진짜 위험은 다른 데 있다 — **fold ↔ TIE 진동**이다. TIE substate 가 후보 0으로 끝났을 때
+무조건 fold 하면, 부모가 여전히 TIE → 다시 substate → 다시 fold … 로 `max_cycles` 까지 돈다.
+이를 막는 규율은 §4-2 에 둔다: **부모가 decidable 할 때만 fold 한다.**
 
 커널 `create_substate`(`arbor/soar/agent.py:204`)가 `^impasse tie` · `^choices multiple` ·
 `^item O1 O2 O3` · `^item-count 3` 을 설치한다. **커널 수정 0.**
@@ -157,11 +161,26 @@ imp ∈ {TIE, CONFLICT, CONSTRAINT_FAILURE}
 **TIE substate 에서는 하강이 의미상 틀리다** — "동급 후보 중 못 고르겠다" 는 "이 계층 정보가
 부족하다" 와 다른 막힘이다. GRID 후보 셋 중 못 고르는데 OBJECT 로 내려가도 도움이 안 된다.
 
-→ 현재 goal 이 `^impasse tie` 이면 하강 대신 **정직한 종료**:
-`"TIE 미해소 — 이 후보들을 가를 지식이 없음"` 을 emit 하고 run 루프를 `break` 한다 (하네스 §5).
+→ 현재 goal 이 `^impasse tie` 이면 **하강하지 않는다.** 대신 부모를 한 번 확인한다:
 
-이 종료는 **답 없이 끝나는 것**이다 — output-link 가 비어 있고 `attempts` 도 비어 채점상 미해결로
-집계된다. 그것이 정직한 결과다. 답을 내려고 임의 후보를 고르지 않는다.
+```
+TIE substate 의 후보가 0개
+  ├ 부모(superstate)의 operator slot 이 이제 decidable 한가? (imp=NONE ∧ 후보 1개)
+  │    예 → FOLD: substate 제거 + 같은 사이클에 부모 operator 재선택·적용
+  │           (substate 안의 preference 규칙이 부모에 preference 를 올린 경우 — SOAR 정석.
+  │            커널 테스트 `tests/test_agent.py::tie_resolve_productions` 가 쓰는 패턴)
+  └ 아니오 → 정직한 종료: "TIE 미해소 — 이 후보들을 가를 지식이 없음" emit 후 break
+```
+
+**부모가 decidable 할 때만 fold** 하는 것이 §4-1 의 진동 방지 규율이다. 무조건 fold 하면
+TIE → substate → fold → TIE 로 `max_cycles` 까지 돈다.
+
+정직한 종료는 **답 없이 끝나는 것**이다 — output-link 가 비어 있고 `attempts` 도 비어 채점상
+미해결로 집계된다. 그것이 정직한 결과다. 답을 내려고 임의 후보를 고르지 않는다.
+
+D2(TIE 안에서 compare 를 쓰지 않는다) 하에서 fold 분기는 **지금은 발화하지 않는다** —
+substate 안에서 preference 를 만드는 규칙을 아직 안 쓰기 때문이다. 그래도 구현하는 이유는
+그것이 preference 지식을 넣는 표준 확장점이고, 커널이 이미 그 패턴을 테스트하고 있어서다.
 
 ### 4-3. preference_rules/ + loader
 
@@ -223,7 +242,8 @@ preference 해소는 `run_preference_semantics` 가 전부 모아 처리하므�
 |---|---|
 | 주 게이트 | `python -m debugger.score move` → **60/60** |
 | 행동 보존 | 후보가 1개라 TIE 가 실제 run 에서 발생하지 않음 → step 수 불변 |
-| 신규 테스트 | `tests/test_tie_substate.py` — ① 인위적 2후보 → TIE substate 생성 + `^item`/`^item-count` 설치 ② indifferent 규칙 있으면 TIE 소멸·정렬 첫 후보 선택 ③ 선별 지식 없으면 정직한 종료(하강하지 않음) ④ 재진입 가드(substate 중복 생성 없음) |
+| 신규 테스트 | `tests/test_tie_substate.py` — ① 인위적 2후보 → TIE substate 생성 + `^item`/`^item-count` 설치 ② indifferent 규칙 있으면 TIE 소멸·operator 선택 ③ 선별 지식 없으면 정직한 종료(**하강하지 않음** = `^level` substate 미생성) ④ fold↔TIE 진동 없음(`max_cycles` 소진 전 종료) ⑤ substate 안 preference 규칙 → fold 후 부모 재개 |
+| 신규 테스트 | `tests/test_preference_rules.py` — loader 가 `preference_rules/` 를 PRODUCTIONS 에 합치고 `referent` 를 보존하는가 |
 | 결정성 (§2-6) | `PYTHONHASHSEED` 3종에서 move 동일 결과 |
 | 기존 테스트 | `tests/` 전체 통과 |
 
@@ -347,7 +367,7 @@ observe 70 회로 접히고 총 cycle 수가 크게 준다. **행동 보존이 �
 
 | 위험 | 완화 |
 |---|---|
-| TIE substate 재진입으로 무한 stack | 커널 `_substate_matches`/`_update_items` 규율을 run 루프에도 적용(4-1). 단위 테스트 ④ |
+| fold ↔ TIE 진동으로 `max_cycles` 소진 | **부모가 decidable 할 때만 fold**(§4-2). 단위 테스트 ④. (substate 중복 생성은 경로 자체가 없다 — §4-1 정정) |
 | 2단계에서 `^observed` 전환이 안 걸려 관측이 무한 반복 | **가장 큰 위험.** 원인은 body 가 `settle` 앞에서 도는 실행 순서다(§5-4) — 미관측 집합에서 방금 관측한 노드를 반드시 뺀다. 트레이스에서 `^observed`/`^to-compare` 가 서는 사이클을 확인 |
 | indifferent 규칙이 too broad — 나중에 진짜 순위 지식이 생겼을 때 덮어씀 | `=` 는 캐스케이드 **마지막 단계**다. best/better 규칙이 먼저 후보를 줄이므로 공존한다(프로브 ③④⑤) |
 | 2단계에서 step 수 변화가 정오까지 흔듦 | 1단계를 별도 커밋으로 먼저 검증(60/60 불변)해 원인을 분리 |
