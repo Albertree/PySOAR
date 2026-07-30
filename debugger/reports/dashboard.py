@@ -81,9 +81,12 @@ def _dash_data(task, tid="0a", max_cycles=500):   # observe+compare+aggregate+fi
 
 
 def _rules_manifest():
+    """loader 가 읽은 규칙(production + preference)을 대시보드 rules 패널 형식으로.
+    `ref` = 이항 preference(better/worse/binary-indifferent)의 referent — 없으면 None."""
     return [{"name": p.name,
              "if": [{"id": c.id, "attr": c.attr, "val": c.value, "neg": c.negated} for c in p.conditions],
-             "then": [{"id": a.id, "attr": a.attr, "val": a.value, "pref": a.pref} for a in p.actions]}
+             "then": [{"id": a.id, "attr": a.attr, "val": a.value, "pref": a.pref,
+                       "ref": a.referent} for a in p.actions]}
             for p in PRODUCTIONS]
 
 

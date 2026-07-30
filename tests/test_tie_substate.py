@@ -147,5 +147,22 @@ class TestTieHonestStop(unittest.TestCase):
                          f"구 SNC 하강 분기 라벨이 섞여 있다 — 옛 경로를 탔다: {labels}")
 
 
+class TestPreferenceVisibility(unittest.TestCase):
+    def test_rules_manifest_exposes_referent(self):
+        """대시보드 rules 패널이 이항 preference 를 '무엇과 무엇 사이인지' 까지 보여준다(§2-5)."""
+        from debugger.reports.dashboard import _rules_manifest
+        rows = {r["name"]: r for r in _rules_manifest()}
+        self.assertIn("prefer*observe*order-indifferent", rows)
+        then = rows["prefer*observe*order-indifferent"]["then"][0]
+        self.assertEqual((then["pref"], then["ref"]), ("=", "<o2>"))
+
+    def test_unary_action_has_null_referent(self):
+        """단항 액션은 ref=None — 렌더가 'None' 을 찍지 않도록 구분 가능해야 한다."""
+        from debugger.reports.dashboard import _rules_manifest
+        rows = {r["name"]: r for r in _rules_manifest()}
+        then = rows["propose*observe"]["then"]
+        self.assertTrue(all(t["ref"] is None for t in then))
+
+
 if __name__ == "__main__":
     unittest.main()
