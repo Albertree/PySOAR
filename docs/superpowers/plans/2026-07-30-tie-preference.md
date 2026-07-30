@@ -740,12 +740,13 @@ EOF
 
 ---
 
-### Task 5: referent 트레이스 노출 + Phase 1 게이트
+### Task 5: 대시보드에 referent 노출 + Phase 1 게이트
 
-이항 preference 가 트레이스·대시보드에서 `(S1 ^operator O1 >)` 로만 보여 무엇보다 나은지 알 수 없다. §2-5(구조체를 바꿨으면 대시보드에 반영)에 따라 노출한다.
+이항 preference 가 대시보드 rules 패널에서 `(<s> ^operator <o1> =)` 로만 보여 **무엇과 무엇 사이인지** 알 수 없다. §2-5(구조체를 바꿨으면 대시보드에 반영)에 따라 노출한다.
+
+> **범위 결정 (2026-07-30, 사용자):** 트레이스(cycle map 의 rule-fire 줄)에는 손대지 않는다. `_pref_str` 이 받는 `Instantiation.results` 는 `instantiate`(`arbor/soar/elaborate.py:71`)가 항상 **4-튜플**로 만들고 이를 4개로 언패킹하는 곳이 4군데(`elaborate.py:199,217,227` · `soar/agent.py:406`) 있어, referent 는 거기까지 **도달할 수 없다**. `_pref_str` 에 5-튜플 분기를 넣어봐야 아무도 생산하지 않는 죽은 코드다. 대시보드 rules 패널은 규칙 원본(`Production.actions`)에서 referent 를 직접 읽으므로 §2-5 는 그것으로 충족된다. 커널이 referent 를 흘리게 만드는 것은 `_provenance`(chunking 입력)까지 건드리는 별도 작업이다.
 
 **Files:**
-- Modify: `arbor/agent.py:188-194` (`_pref_str`)
 - Modify: `debugger/reports/dashboard.py:83-87` (`_rules_manifest`)
 - Test: `tests/test_tie_substate.py` (추가)
 
@@ -759,48 +760,28 @@ EOF
 
 ```python
 class TestPreferenceVisibility(unittest.TestCase):
-    def test_binary_preference_renders_referent(self):
-        """(S1 ^operator O1 > O2) — 무엇보다 나은지가 트레이스에 보여야 한다(§2-5)."""
-        a = bare_agent(two_candidates())
-        self.assertEqual(a._pref_str(("S1", "operator", "O1", ">")),
-                         "(S1 ^operator O1 >)")
-        self.assertEqual(a._pref_str(("S1", "operator", "O1", ">", "O2")),
-                         "(S1 ^operator O1 > O2)")
-
     def test_rules_manifest_exposes_referent(self):
-        """대시보드 rules 패널이 이항 preference 를 온전히 보여준다."""
+        """대시보드 rules 패널이 이항 preference 를 '무엇과 무엇 사이인지' 까지 보여준다(§2-5)."""
         from debugger.reports.dashboard import _rules_manifest
         rows = {r["name"]: r for r in _rules_manifest()}
         self.assertIn("prefer*observe*order-indifferent", rows)
         then = rows["prefer*observe*order-indifferent"]["then"][0]
         self.assertEqual((then["pref"], then["ref"]), ("=", "<o2>"))
+
+    def test_unary_action_has_null_referent(self):
+        """단항 액션은 ref=None — 렌더가 'None' 을 찍지 않도록 구분 가능해야 한다."""
+        from debugger.reports.dashboard import _rules_manifest
+        rows = {r["name"]: r for r in _rules_manifest()}
+        then = rows["propose*observe"]["then"]
+        self.assertTrue(all(t["ref"] is None for t in then))
 ```
 
 - [ ] **Step 2: 실패를 확인한다**
 
 Run: `python -m unittest tests.test_tie_substate.TestPreferenceVisibility -v`
-Expected: 2개 모두 FAIL — `_pref_str` 이 5-튜플을 받지 못하고(`ValueError: too many values to unpack`), `_rules_manifest` 결과에 `"ref"` 키가 없다(`KeyError`).
+Expected: 2개 모두 FAIL — `_rules_manifest` 결과의 `then` 항목에 `"ref"` 키가 없다(`KeyError: 'ref'`).
 
-- [ ] **Step 3: `_pref_str` 을 고친다**
-
-`arbor/agent.py:188-194` 를 다음으로 교체:
-
-```python
-    def _pref_str(self, r):
-        """Render one RHS result (id, attr, value, pref[, referent]) as the preference it
-        produces -- operator-slot results keep their preference symbol. 이항 preference
-        (better/worse/binary-indifferent)는 referent 까지 찍어 '무엇보다 나은지' 가 보이게 한다."""
-        i, a, v, pref = r[0], r[1], r[2], r[3]
-        ref = r[4] if len(r) > 4 else None
-        if a == "operator":
-            return f"({i} ^operator {v} {pref} {ref})" if ref is not None \
-                   else f"({i} ^operator {v} {pref})"
-        return f"({i} ^{a} {v})" if pref == "+" else f"({i} ^{a} {v} {pref})"
-```
-
-> `Instantiation.results` 는 현재 4-튜플이므로 이 변경만으로는 referent 가 흐르지 않는다. 5-튜플 지원은 방어적으로 넣어두고(위 테스트가 고정), 실제 전달은 커널 `instantiate` 를 바꿔야 하므로 **이번 범위 밖**이다. 대시보드 rules 패널(Step 4)이 규칙 원본에서 직접 referent 를 보여주므로 §2-5 는 충족된다.
-
-- [ ] **Step 4: `_rules_manifest` 를 고친다**
+- [ ] **Step 3: `_rules_manifest` 를 고친다**
 
 `debugger/reports/dashboard.py:83-87` 를 다음으로 교체:
 
@@ -815,12 +796,12 @@ def _rules_manifest():
             for p in PRODUCTIONS]
 ```
 
-- [ ] **Step 5: 테스트가 통과하는지 확인한다**
+- [ ] **Step 4: 테스트가 통과하는지 확인한다**
 
 Run: `python -m unittest tests.test_tie_substate -v`
 Expected: `Ran 9 tests ... OK`
 
-- [ ] **Step 6: Phase 1 게이트를 전부 돌린다**
+- [ ] **Step 5: Phase 1 게이트를 전부 돌린다**
 
 Run: `python -m debugger.score move`
 Expected: `SCORE: 60/60`
@@ -847,15 +828,19 @@ print('cycles=', a.cycle)
 ```
 Expected: `cycles= 176`
 
-- [ ] **Step 7: 커밋**
+- [ ] **Step 6: 커밋**
 
 ```bash
-git add arbor/agent.py debugger/reports/dashboard.py tests/test_tie_substate.py
+git add debugger/reports/dashboard.py tests/test_tie_substate.py
 git commit -m "$(cat <<'EOF'
-feat(trace): 이항 preference 의 referent 를 트레이스·대시보드에 노출
+feat(dashboard): rules 패널에 이항 preference 의 referent 노출
 
-(S1 ^operator O1 > O2) 로 '무엇보다 나은지' 가 보이게 한다(§2-5). rules 패널은
-규칙 원본의 referent 를 직접 보여주므로 preference 규칙이 온전히 읽힌다.
+(<s> ^operator <o1> = <o2>) 에서 '무엇과 무엇 사이인지' 가 보이게 한다(§2-5).
+규칙 원본(Production.actions)에서 직접 읽으므로 preference 규칙이 온전히 읽힌다.
+
+트레이스(cycle map)는 범위 밖 — instantiate 가 만드는 results 가 4-튜플이라
+referent 가 _pref_str 까지 도달하지 못한다. 커널이 흘리게 하려면 _provenance
+(chunking 입력)까지 바꿔야 해 별도 작업으로 둔다.
 
 Phase 1 게이트 통과: move 60/60 (PYTHONHASHSEED 0/1/2), pytest 실패 0,
 move000a 176 cycle 불변(행동 보존).
@@ -1391,15 +1376,17 @@ Expected: `SCORE: 60/60` · `FAIL:` 줄 없음
 
 - [ ] **Step 2: 부차 데이터셋 회귀 확인**
 
-전환 전 기준값을 **먼저 측정**한다. Task 1 커밋 직전 상태(= Phase 1 시작 전)로 임시 체크아웃해서 잰다:
+전환 전 기준값을 **먼저 측정**한다. `git stash` 는 쓰지 않는다 — 이 레포에는 추적되지 않은 데이터 디렉터리(`data/ARC_human/*3/`)가 있어 `stash -u` 가 그것들을 집어삼킬 수 있다. 추적 파일에 수정이 없으면 체크아웃만으로 안전하다.
 
 ```bash
-BASE=$(git log --format=%H --grep="preference_rules 규칙 범주 신설" -1)^   # Task 1 직전 커밋
-git stash push -u -m tie-gate 2>/dev/null || true
-git checkout -q "$BASE"
+# 0) 추적 파일에 커밋 안 된 변경이 없는지 확인 — 있으면 여기서 멈추고 먼저 커밋한다.
+git status --porcelain | grep -v '^??' && echo "STOP: 커밋되지 않은 변경 있음" && exit 1
+
+# 1) Phase 1 시작 직전 커밋(= Task 1 커밋의 부모)에서 기준값 측정
+BASE=$(git log --format=%H --grep="preference_rules 규칙 범주 신설" -1)^
+git checkout -q --detach "$BASE"
 for ds in mov2 objc flip rota; do echo -n "before $ds: "; python -m debugger.score $ds 2>&1 | head -1; done
 git checkout -q seokki-refactor
-git stash pop 2>/dev/null || true
 ```
 
 그다음 현재 상태를 잰다:
@@ -1410,7 +1397,7 @@ for ds in mov2 objc flip rota; do echo -n "after  $ds: "; python -m debugger.sco
 
 Expected: `after` 의 각 `SCORE: n/total` 이 `before` 보다 **작지 않다**. **`move` 외 데이터셋은 원래 만점이 아니다** — 이번 변경으로 점수가 내려가지 않았는지만 본다. 내려갔으면 Task 6/7 로 돌아간다.
 
-> 작업 트리가 깨끗한지(`git status --porcelain` 이 비었는지) 먼저 확인한다. 커밋되지 않은 변경이 있으면 위 체크아웃이 위험하므로 먼저 커밋한다.
+> 체크아웃 중 중단됐으면 `git checkout seokki-refactor` 로 복귀한다. 추적되지 않은 파일은 체크아웃으로 사라지지 않는다.
 
 - [ ] **Step 3: 결정성 (§2-6)**
 
