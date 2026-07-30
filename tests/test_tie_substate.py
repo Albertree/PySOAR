@@ -126,11 +126,25 @@ class TestTieHonestStop(unittest.TestCase):
         a.run(sink=NullSink(), max_cycles=50)
         self.assertLess(a.cycle, 50, f"진동으로 max_cycles 를 소진했다 (cycle={a.cycle})")
 
-    def test_unresolved_tie_produces_no_answer(self):
-        """정직한 종료 = 답 없이 끝난다. 임의 후보를 골라 답을 내지 않는다."""
+    def test_unresolved_tie_emits_honest_stop_not_snc(self):
+        """WM 부작용만으로는 새 분기와 옛 SNC-하강 분기를 못 가른다 — bare_agent 는 ARCKG
+        지각이 꺼져 있어(`input_functions=[]`) 옛 분기를 태워도 `_do_descend` 가 빈 계층
+        (kids 없음)으로 dead-end 해 `^level` 을 쓰기도 전에 멈춘다(리뷰에서 실측: 분기를
+        통째로 지운 코드에서도 `test_unresolved_tie_does_not_descend`·
+        `test_unresolved_tie_stops_before_max_cycles` 는 그대로 PASS 했다). 그래서 '어느
+        분기를 탔는지' 를 WM 상태가 아니라 **이벤트 트레이스의 라벨**로 직접 구분한다 — 새
+        분기는 'TIE 미해소' 를 남기고 옛 분기는 'state no-change impasse' 를 남기며, 이
+        레이블은 상호배타적이어야 한다.
+        (예전엔 여기서 `a.attempts == []` 를 확인했지만, 이 fixture 의 productions 는
+        애초에 'submit' operator 를 제안하지 않으므로 그 값은 어느 분기를 타든 항상 빈
+        리스트다 — 실패할 수 없는 tautology 였다. 이 assert 로 교체한다.)"""
         a = bare_agent(two_candidates())
-        a.run(sink=NullSink(), max_cycles=10)
-        self.assertEqual(a.attempts, [])
+        a.run(max_cycles=10)                  # sink 생략 → JournalSink 기본값, a.events 로 트레이스 확인
+        labels = [e["label"] for e in a.events]
+        self.assertTrue(any("TIE 미해소" in lbl for lbl in labels),
+                        f"honest-stop 분기 라벨이 이벤트에 없다 — 새 분기를 안 탔다: {labels}")
+        self.assertFalse(any("state no-change impasse" in lbl for lbl in labels),
+                         f"구 SNC 하강 분기 라벨이 섞여 있다 — 옛 경로를 탔다: {labels}")
 
 
 if __name__ == "__main__":
