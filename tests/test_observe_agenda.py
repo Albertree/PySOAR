@@ -50,5 +50,33 @@ class TestObservationClose(unittest.TestCase):
         self.assertTrue(any(x["correct"] for x in a.attempts))
 
 
+class TestObserveIsSingleCycle(unittest.TestCase):
+    def _ops(self, a):
+        return [e["label"].split("name=")[-1].split("]")[0]
+                for e in a.events if e["kind"] == "op-select"]
+
+    def test_observe_no_longer_drives_select(self):
+        """arg 가 operator 에 실리면 observe 는 무변화 ONC 를 내지 않는다 → observe 몫의 select
+        발화가 사라진다. compare 는 아직 arg-substate 를 쓰므로 select 이 0 이 되지는 않는다 —
+        남은 select 은 전부 compare 몫이어야 하므로 compare 발화 수를 넘지 않는다."""
+        path = [p for i, p in list_tasks("move") if i == "move000a"][0]
+        a = build_agent(load_task(path), "move000a")
+        a.run(max_cycles=500)                          # JournalSink (events 필요)
+        ops = self._ops(a)
+        self.assertGreater(ops.count("observe"), 0)
+        self.assertLessEqual(ops.count("select"), ops.count("compare"),
+                             f"select({ops.count('select')}) 이 compare({ops.count('compare')}) "
+                             f"보다 많다 — observe 가 아직 arg-substate 를 연다")
+
+    def test_cycle_count_drops(self):
+        """observe 1회가 4 cycle → 1 cycle. 전환 전 실측 176 cycle 보다 확실히 줄어야 한다."""
+        a = solve()
+        self.assertLess(a.cycle, 176, f"사이클이 줄지 않았다: {a.cycle}")
+
+    def test_still_solves(self):
+        a = solve()
+        self.assertTrue(any(x["correct"] for x in a.attempts))
+
+
 if __name__ == "__main__":
     unittest.main()

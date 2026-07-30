@@ -60,6 +60,19 @@ def _cursor(ag):
     return next((v for (i, a, v) in ag.wm if i == sid and a == "cursor"), None)
 
 
+def _op_arg(ag):
+    """이번 적용의 **arg** = 현재 goal 에 선택된 operator 의 ^node.
+
+    arg 는 더 이상 별도 WM 슬롯(^cursor)이 아니라 **operator 객체에 실려** 온다:
+    `propose*observe` 가 미관측 focus 노드마다 후보를 내면서 `(<o> ^node <f>)` 를 붙이고,
+    preference 가 그중 하나를 고른다. 즉 '무엇을 관측할까' 가 DECIDE 의 진짜 결정이 된다.
+    `_install_operator` 가 APPLY 전에 goal.selected 를 세우므로 body 에서 바로 읽힌다."""
+    op = ag.stack[-1].selected
+    if op is None:
+        return None
+    return next((v for (i, a, v) in ag.wm if i == op and a == "node"), None)
+
+
 def _focus_group(ag, sid):
     """현재 substate 의 ^focus 값들 = 이 계층의 노드 그룹(관측 대상 = operator arg 후보 목록)."""
     return [v for (i, a, v) in ag.wm if i == sid and a == "focus"]

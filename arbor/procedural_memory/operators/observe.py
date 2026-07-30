@@ -5,7 +5,7 @@ import json, os, sys
 from collections import Counter
 from arbor.soar import Agent, Cond, Action, Production
 from arbor.expr_solver import build_arckg, _load_value, _tup
-from arbor.perception.nav import _cursor, _focus_group, _load_props
+from arbor.perception.nav import _op_arg, _focus_group, _load_props
 
 
 def _close_observation_if_done(ag, sid, just_observed):
@@ -56,7 +56,7 @@ def _op_observe(ag):
     교정: 관측된 것끼리만 compare 대상). 관측 후 이 계층이 전부 관측됐으면 ^observed + 비교
     agenda 를 세워 비교 국면으로 넘긴다(`_close_observation_if_done`)."""
     idx, sid = ag.kg["idx"], ag.stack[-1].id
-    f = _cursor(ag)
+    f = _op_arg(ag)
     if f is None:
         # arg(대상) 미정 → 관측할 것이 없다. 단, 이 계층이 이미 전부 관측된 상태로 진입했을 수
         # 있으므로(재하강 등) 국면 전환은 확인한다. 아무것도 안 하면 변화 없음 → ONC impasse →
