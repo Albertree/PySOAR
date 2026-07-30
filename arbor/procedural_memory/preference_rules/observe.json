@@ -1,0 +1,18 @@
+{
+  "operator": "observe",
+  "doc": "observe 후보 선택 지식 — 관측 순서는 결과에 영향이 없다(어느 것을 먼저 봐도 얻는 정보가 같다). 따라서 후보들끼리 indifferent 로 선언하고, 커널의 결정적 indifferent-selection --first 가 정렬순 첫 후보(=노드 id 가 낮은 것)를 고르게 한다.",
+  "prefer": [
+    {
+      "name": "prefer*observe*order-indifferent",
+      "order": 100,
+      "conditions": [
+        {"id": "<s>", "attr": "to-observe", "value": "yes", "negated": false},
+        {"id": "<o1>", "attr": "name", "value": "observe", "negated": false},
+        {"id": "<o2>", "attr": "name", "value": "observe", "negated": false}
+      ],
+      "actions": [
+        {"id": "<s>", "attr": "operator", "value": "<o1>", "pref": "=", "referent": "<o2>"}
+      ]
+    }
+  ]
+}
