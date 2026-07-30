@@ -410,38 +410,9 @@ class ArborAgent:
                                if i == goal.id and a == "select-for"), None)
                 if selfor is not None:
                     # ── A안 FOLD: arg 확보로 super 의 impasse 해소 → substate 제거(DECIDE)하고
-                    #     **같은 사이클**에 super operator 를 재선택·적용(APPLY). 독립 pop 사이클 없음
-                    #     (원본 SOAR: 제거는 부모 슬롯이 풀리는 DECIDE 에 folded, 부모 apply 는 그 사이클). ──
-                    sup = self.ag.stack[-2] if len(self.ag.stack) >= 2 else None
-                    self.emit("decide", "substate",
-                              f"impasse 해소(arg 확보) → substate {goal.id} 제거(folded) · "
-                              f"superstate {sup.id if sup else '?'} 재개")
-                    self.ag.remove_substates_below(max(len(self.ag.stack) - 2, 0))
-                    if sup is None:
-                        self.emit("apply", "phase", f"cycle {self.cycle} — APPLY (비어 있음)")
-                        self._emit_output()
-                        continue
-                    slot2 = self.ag.collect_operator_prefs(sup.id)
-                    imp2, cands2 = run_preference_semantics(slot2)
-                    if imp2.name == "NONE" and len(cands2) == 1:
-                        op2 = cands2[0]
-                        self.ag._install_operator(sup, op2)
-                        n2 = self.ag.operator_name(op2)
-                        self.emit("decide", "op-select",
-                                  f"({sup.id} ^operator {op2}) [name={n2}] — arg 확보 후 재개",
-                                  highlight=[str(op2)])
-                        st = self._apply_operator(sup, op2, n2)
-                        if st == "onc_arg":
-                            self._pending_onc[sup.id] = (n2, "arg")
-                            self._emit_output()
-                        elif st == "onc_descend":
-                            self._pending_onc[sup.id] = (n2, "descend")
-                            self._emit_output()
-                        elif not self._after_apply(st):
-                            break
-                    else:
-                        self.emit("apply", "phase", f"cycle {self.cycle} — APPLY (비어 있음)")
-                        self._emit_output()
+                    #     **같은 사이클**에 super operator 를 재선택·적용(APPLY). _fold_and_resume 공용. ──
+                    if not self._fold_and_resume(goal, "arg 확보"):
+                        break
                     continue
                 # arg-substate 아님 = 이 레벨 정보로 진전 불가 → STATE NO-CHANGE → 한 계층 하강.
                 self.emit("decide", "substate",
@@ -565,6 +536,46 @@ class ArborAgent:
                             + [f"({sub.id} ^focus {c})" for c in lv]
                             + [f"({sub.id} ^to-observe yes)"])
         return sub
+
+    def _fold_and_resume(self, goal, reason):
+        """substate 를 제거(folded)하고 **같은 사이클**에 superstate 의 operator 를 재선택·적용한다.
+        독립 pop 사이클이 없다 — 원본 SOAR 에서 substate 제거는 부모 슬롯이 풀리는 DECIDE 에
+        folded 되고 부모의 apply 는 그 사이클에 일어난다.
+
+        arg-substate(select 이 ^cursor/^cmp-active 를 세워 impasse 해소)와 TIE substate
+        (substate 안 preference 규칙이 부모에 preference 를 올려 해소) 양쪽이 공유한다.
+        `reason` 은 트레이스 라벨용. 반환 True=run 계속 / False=run 루프 break."""
+        sup = self.ag.stack[-2] if len(self.ag.stack) >= 2 else None
+        self.emit("decide", "substate",
+                  f"impasse 해소({reason}) → substate {goal.id} 제거(folded) · "
+                  f"superstate {sup.id if sup else '?'} 재개")
+        self.ag.remove_substates_below(max(len(self.ag.stack) - 2, 0))
+        if sup is None:
+            self.emit("apply", "phase", f"cycle {self.cycle} — APPLY (비어 있음)")
+            self._emit_output()
+            return True
+        slot2 = self.ag.collect_operator_prefs(sup.id)
+        imp2, cands2 = run_preference_semantics(slot2)
+        if imp2.name == "NONE" and len(cands2) == 1:
+            op2 = cands2[0]
+            self.ag._install_operator(sup, op2)
+            n2 = self.ag.operator_name(op2)
+            self.emit("decide", "op-select",
+                      f"({sup.id} ^operator {op2}) [name={n2}] — {reason} 후 재개",
+                      highlight=[str(op2)])
+            st = self._apply_operator(sup, op2, n2)
+            if st == "onc_arg":
+                self._pending_onc[sup.id] = (n2, "arg")
+                self._emit_output()
+            elif st == "onc_descend":
+                self._pending_onc[sup.id] = (n2, "descend")
+                self._emit_output()
+            elif not self._after_apply(st):
+                return False
+        else:
+            self.emit("apply", "phase", f"cycle {self.cycle} — APPLY (비어 있음)")
+            self._emit_output()
+        return True
 
     def _open_arg_substate(self, goal, opname):
         """arg-선택 substate 를 **생성만** 한다 (impasse-detect 사이클의 DECIDE 에서 호출).
