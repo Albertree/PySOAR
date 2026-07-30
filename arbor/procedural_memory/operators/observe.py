@@ -8,14 +8,61 @@ from arbor.expr_solver import build_arckg, _load_value, _tup
 from arbor.perception.nav import _cursor, _focus_group, _load_props
 
 
+def _close_observation_if_done(ag, sid, just_observed):
+    """이 계층 관측이 끝났으면 관측→비교 국면 전환을 세운다: (sid ^observed yes) + 비교 agenda.
+
+    **왜 body 인가**: 매처가 결합 부정을 지원하지 않아(`soar/production.py:122` 가 부정 조건을
+    각각 독립 검사) "모든 focus 가 seen" 을 규칙 조건으로 쓸 수 없다. 규칙으로 표현 불가능한
+    판정이라 body 가 맡는다 (§5 절차로 사용자 승인).
+
+    **`just_observed` 가 필수인 이유**: `elaborate()`(agent.py:257,260)는 operator body 를
+    `settle` **앞에서** 실행한다 → 이 함수가 도는 시점에 `apply*observe` 의 `(<f> ^seen yes)` 는
+    아직 WM 에 없다. 빼먹으면 마지막 노드를 관측해도 "미관측 1개 남음" 으로 읽혀 ^observed 가
+    영영 안 서고 관측 국면에서 무한 반복한다.
+
+    이미 서 있으면(재진입) 아무것도 하지 않는다 — agenda 가 두 번 깔리는 것을 막는다."""
+    if ag.wm.contains(sid, "observed", "yes"):
+        return False
+    group = _focus_group(ag, sid)
+    unseen = [n for n in group
+              if n != just_observed and not ag.wm.contains(n, "seen", "yes")]
+    if unseen:
+        return False
+    ag.wm.add(sid, "observed", "yes")
+    _build_agenda(ag, sid, group)
+    return True
+
+
+def _keep_parent_cursor(ag, sid, node):
+    """관측 대상의 부모를, 그 부모를 ^focus 로 가진 goal 의 ^cursor 로 세운다 — 하강해도 소속
+    path 가 상위 계층에 남아 대시보드 attention 마커(POINTER: focus/level/cursor/cmp-active,
+    debugger/dashboard.py:412)로 보인다. 로직 소비자는 없고 시각화 전용이지만 §2-5 상 유지한다.
+    (구 select.py 의 '(B) 상위 level cursor 유지' 를 그대로 옮긴 것.)"""
+    idx = ag.kg.get("idx") if getattr(ag, "kg", None) else None
+    par = idx["parent"].get(node) if (idx and node) else None
+    if par is None:
+        return
+    pgoal = next((i for (i, a, v) in ag.wm if a == "focus" and v == par), None)
+    if pgoal is None:
+        return
+    for (i, a, v) in list(ag.wm):
+        if i == pgoal and a == "cursor":
+            ag.wm.remove(i, a, v)
+    ag.wm.add(pgoal, "cursor", par)
+
+
 def _op_observe(ag):
     """관측 커서 ^focus 가 가리키는 **단 하나**의 노드를 관측한다 (형제 곁다리 로드 없음 — 사용자
-    교정: 관측된 것끼리만 compare 대상). 그 뒤 커서를 같은 계층(^level)의 다음 미관측 노드로
-    옮긴다(하나하나 훑기). 계층 전부 관측되면 ^observed + 비교 agenda 를 짠다(compare 가 소비)."""
+    교정: 관측된 것끼리만 compare 대상). 관측 후 이 계층이 전부 관측됐으면 ^observed + 비교
+    agenda 를 세워 비교 국면으로 넘긴다(`_close_observation_if_done`)."""
     idx, sid = ag.kg["idx"], ag.stack[-1].id
     f = _cursor(ag)
     if f is None:
-        return                                  # arg(대상) 미정 → 변화 없음 → ONC impasse → arg-선택 substate
+        # arg(대상) 미정 → 관측할 것이 없다. 단, 이 계층이 이미 전부 관측된 상태로 진입했을 수
+        # 있으므로(재하강 등) 국면 전환은 확인한다. 아무것도 안 하면 변화 없음 → ONC impasse →
+        # arg-선택 substate.
+        _close_observation_if_done(ag, sid, None)
+        return
     node, lvl = idx["nodes"][f], idx["level"][f]
     if lvl == "pixel":
         # PIXEL 은 색+좌표뿐이고 hypothesize 가 grid 를 직접 읽으므로 **픽셀 property 를 WM 에 안 올린다**.
@@ -23,10 +70,14 @@ def _op_observe(ag):
         # focus 픽셀 전부를 한 번에 seen 표시(bulk)해 관측을 O(1) 로. (개별 관측 정보는 어차피 안 씀.)
         for p in _focus_group(ag, sid):
             ag.wm.add(p, "seen", "yes")
+        _keep_parent_cursor(ag, sid, f)
+        _close_observation_if_done(ag, sid, f)
         return
     _load_props(ag, f, node, lvl)               # ^property = {type + to_json + 아티팩트 슬롯}
     for edge, c in idx["edges"][f]:
         ag.wm.add(f, edge, c)                   # 자식 존재(ref) — edge(구조)는 property 밖 그대로
+    _keep_parent_cursor(ag, sid, f)
+    _close_observation_if_done(ag, sid, f)
 
 
 def _imbalance_goal(group, props, key):
