@@ -341,7 +341,13 @@ function ruleCard(r,wm,status){
  // in Soar (the '+' is the operator acceptable preference, not an operator augment).
  const th=r.then.map(a=>{
    const pf=(a.attr==='operator'||(a.pref&&a.pref!=='+'))?(' '+esc(a.pref)):'';
-   return `<div class=condline><span class=txt>(${esc(a.id)} ^${esc(a.attr)}</span> <span class=key>${esc(a.val)}</span><span class=txt>${pf})</span></div>`;
+   // binary preferences carry a referent (the second operator, e.g. '= <o2>' for an
+   // indifferent pair) -- a.ref is null for every unary action (the vast majority),
+   // so rf stays '' and the line is byte-identical to before. styled like a.val's
+   // .key span since a referent is an operator id too. guard on truthiness (not
+   // !== undefined) so JSON null does not slip through as a rendered value.
+   const rf=a.ref?`</span> <span class=key>${esc(a.ref)}</span><span class=txt>`:'';
+   return `<div class=condline><span class=txt>(${esc(a.id)} ^${esc(a.attr)}</span> <span class=key>${esc(a.val)}</span><span class=txt>${pf}${rf})</span></div>`;
  }).join('');
  const fired=status==='fire', retr=status==='retract';
  // match-step pre-states: matched (LHS satisfied, pending fire) / unmatched (LHS broke, pending retract)
