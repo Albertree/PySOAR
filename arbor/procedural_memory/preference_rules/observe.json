@@ -1,17 +1,16 @@
 {
   "operator": "observe",
-  "doc": "observe 후보 선택 지식 — 관측 순서는 결과에 영향이 없다(어느 것을 먼저 봐도 얻는 정보가 같다). 따라서 후보들끼리 indifferent 로 선언하고, 커널의 결정적 indifferent-selection --first 가 정렬순 첫 후보(=노드 id 가 낮은 것)를 고르게 한다.",
+  "doc": "observe 후보 선택 지식 — 관측 순서는 결과에 영향이 없다(어느 것을 먼저 봐도 얻는 정보가 같다). 이는 후보 *쌍* 의 관계가 아니라 후보 하나하나의 성질이므로 각 후보를 개별적으로(단항) indifferent 로 선언한다 — referent 없음. 커널의 결정적 indifferent-selection --first 가 정렬순 첫 후보(=노드 id 가 낮은 것)를 고르게 한다. (단항 선언 이유: 이항 <o1>=<o2> 는 후보 N개당 N×N instantiation 을 만들어 매 settle 마다 재도출되므로 focus 그룹이 큰 계층에서 비용이 이차로 폭증한다 — propose*observe 가 노드마다 발화하게 된 뒤 실측 176→97 cycle 인데도 155.9s 로 200배 느려진 원인.)",
   "prefer": [
     {
       "name": "prefer*observe*order-indifferent",
       "order": 100,
       "conditions": [
         {"id": "<s>", "attr": "to-observe", "value": "yes", "negated": false},
-        {"id": "<o1>", "attr": "name", "value": "observe", "negated": false},
-        {"id": "<o2>", "attr": "name", "value": "observe", "negated": false}
+        {"id": "<o1>", "attr": "name", "value": "observe", "negated": false}
       ],
       "actions": [
-        {"id": "<s>", "attr": "operator", "value": "<o1>", "pref": "=", "referent": "<o2>"}
+        {"id": "<s>", "attr": "operator", "value": "<o1>", "pref": "=", "referent": null}
       ]
     }
   ]

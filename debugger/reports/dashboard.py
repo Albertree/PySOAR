@@ -80,14 +80,20 @@ def _dash_data(task, tid="0a", max_cycles=500):   # observe+compare+aggregate+fi
     }
 
 
-def _rules_manifest():
-    """loader 가 읽은 규칙(production + preference)을 대시보드 rules 패널 형식으로.
-    `ref` = 이항 preference(better/worse/binary-indifferent)의 referent — 없으면 None."""
+def _rules_manifest(productions=None):
+    """규칙(production + preference) 리스트를 대시보드 rules 패널 형식으로 직렬화.
+    `ref` = 이항 preference(better/worse/binary-indifferent)의 referent — 없으면 None.
+    `productions` 를 생략하면 loader 가 읽은 module-level `PRODUCTIONS`(실제 규칙 전체)를 쓴다 —
+    기존 호출부(`make_dashboard`)는 그대로 동작한다. 인자를 주면 그 리스트만 직렬화한다 — 테스트가
+    합성 Production 을 넣어 이항/단항 referent 직렬화를 확인할 때 전역 PRODUCTIONS 를
+    monkeypatch 하지 않고도(51496ee) 쓸 수 있게 하기 위함."""
+    if productions is None:
+        productions = PRODUCTIONS
     return [{"name": p.name,
              "if": [{"id": c.id, "attr": c.attr, "val": c.value, "neg": c.negated} for c in p.conditions],
              "then": [{"id": a.id, "attr": a.attr, "val": a.value, "pref": a.pref,
                        "ref": a.referent} for a in p.actions]}
-            for p in PRODUCTIONS]
+            for p in productions]
 
 
 def _safe_dash_data(task, tid, timeout_s=180):   # 제출 예산과 동일한 문제당 3분

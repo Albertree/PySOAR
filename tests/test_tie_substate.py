@@ -148,13 +148,50 @@ class TestTieHonestStop(unittest.TestCase):
 
 
 class TestPreferenceVisibility(unittest.TestCase):
-    def test_rules_manifest_exposes_referent(self):
-        """대시보드 rules 패널이 이항 preference 를 '무엇과 무엇 사이인지' 까지 보여준다(§2-5)."""
+    """대시보드 rules 패널의 `ref` 필드(§2-5) — 이항 preference 는 referent 를, 단항은 None 을
+    보여줘야 한다. 이항 지원은 지금 실제 규칙에 없다(observe 의 indifference 가 성능 문제로
+    단항으로 바뀌었다 — 아래 test_real_observe_indifference_rule_is_unary), 하지만 이항
+    preference 는 다음에 쓰일 예정이라 렌더 지원 자체는 남겨둔다. 그 지원을 실물 없이
+    미검증으로 남기지 않기 위해, 합성 Production 을 `_rules_manifest(productions=...)` 에
+    직접 주입해 검증한다 — 51496ee 가 고친 전역 PRODUCTIONS monkeypatch(복원 누락 시 이후
+    테스트 전부 오염)를 재도입하지 않는다."""
+
+    def test_rules_manifest_serializes_binary_and_unary_referents(self):
+        """`_rules_manifest` 에 규칙 리스트를 직접 넘기면(모듈 PRODUCTIONS 오염 없이) 이항
+        Action(referent 있음)은 그 referent 를, 단항 Action(referent 없음)은 ref=None 을 낸다."""
+        from debugger.reports.dashboard import _rules_manifest
+        binary_rule = Production(
+            "prefer*synthetic*binary",
+            [Cond("<s>", "probe", "yes"), Cond("<o1>", "kind", "probe"), Cond("<o2>", "kind", "probe")],
+            [Action("<s>", "operator", "<o1>", "=", "<o2>")])
+        unary_rule = Production(
+            "prefer*synthetic*unary",
+            [Cond("<s>", "probe", "yes"), Cond("<o1>", "kind", "probe")],
+            [Action("<s>", "operator", "<o1>", "=")])
+        rows = {r["name"]: r for r in _rules_manifest([binary_rule, unary_rule])}
+        binary_then = rows["prefer*synthetic*binary"]["then"][0]
+        self.assertEqual((binary_then["pref"], binary_then["ref"]), ("=", "<o2>"))
+        unary_then = rows["prefer*synthetic*unary"]["then"][0]
+        self.assertEqual((unary_then["pref"], unary_then["ref"]), ("=", None))
+
+    def test_rules_manifest_default_arg_is_module_productions(self):
+        """인자를 생략하면 기존 호출부(make_dashboard)와 동일하게 module-level PRODUCTIONS 전체를
+        직렬화한다 — 시그니처 변경이 기존 호출부를 깨지 않는다는 것의 증거."""
+        from debugger.reports.dashboard import _rules_manifest
+        from arbor.procedural_memory.loader import PRODUCTIONS
+        names = {r["name"] for r in _rules_manifest()}
+        self.assertEqual(names, {p.name for p in PRODUCTIONS})
+
+    def test_real_observe_indifference_rule_is_unary(self):
+        """prefer*observe*order-indifferent 는 이제 단항으로 선언된다(ref=None) — 이항(N×N
+        instantiation)이 propose*observe 가 노드마다 발화하도록 바뀐 뒤 성능을 이차로 무너뜨렸기
+        때문(measured: move000a 97 cycle 인데 155.9s). 순서 무관은 후보 쌍이 아니라 후보 하나하나의
+        성질이므로 단항이 의미상으로도 맞다."""
         from debugger.reports.dashboard import _rules_manifest
         rows = {r["name"]: r for r in _rules_manifest()}
         self.assertIn("prefer*observe*order-indifferent", rows)
         then = rows["prefer*observe*order-indifferent"]["then"][0]
-        self.assertEqual((then["pref"], then["ref"]), ("=", "<o2>"))
+        self.assertEqual((then["pref"], then["ref"]), ("=", None))
 
     def test_unary_action_has_null_referent(self):
         """단항 액션은 ref=None — 렌더가 'None' 을 찍지 않도록 구분 가능해야 한다."""
