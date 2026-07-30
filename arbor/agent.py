@@ -414,6 +414,30 @@ class ArborAgent:
                     if not self._fold_and_resume(goal, "arg 확보"):
                         break
                     continue
+                if self.ag.wm.contains(goal.id, "impasse", "tie"):
+                    # TIE substate 에 operator 가 없다 = 이 후보들을 가를 지식이 없다.
+                    # **하강하지 않는다** — 하강(SNC)은 '이 계층 정보로 진전 불가' 라는 다른
+                    # 막힘이고, 동급 후보를 못 고르는 것과 의미가 다르다(GRID 후보 셋 중 못
+                    # 고르는데 OBJECT 로 내려가도 도움이 안 된다).
+                    # 부모가 이제 decidable 하면(substate 안 preference 규칙이 부모에
+                    # preference 를 올렸으면) fold 해 재개하고, 아니면 정직하게 멈춘다.
+                    # **decidable 할 때만 fold** 하는 것이 fold↔TIE 진동 방지 규율이다 —
+                    # 무조건 fold 하면 TIE→substate→fold→TIE 로 max_cycles 까지 돈다.
+                    sup = self.ag.stack[-2] if len(self.ag.stack) >= 2 else None
+                    if sup is not None:
+                        imp2, cands2 = run_preference_semantics(
+                            self.ag.collect_operator_prefs(sup.id))
+                        if imp2.name == "NONE" and len(cands2) == 1:
+                            if not self._fold_and_resume(goal, "preference 확보"):
+                                break
+                            continue
+                    items = [v for (_i, _a, v) in self.ag.wm.matching(identifier=goal.id,
+                                                                     attr="item")]
+                    self.emit("decide", "substate",
+                              f"TIE 미해소 @ {goal.id} — 이 후보들을 가를 지식이 없음 → 정직한 종료",
+                              highlight=[f"({goal.id} ^item {v})" for v in items])
+                    self._emit_output()
+                    break
                 # arg-substate 아님 = 이 레벨 정보로 진전 불가 → STATE NO-CHANGE → 한 계층 하강.
                 self.emit("decide", "substate",
                           f"state no-change impasse @ {goal.id} (이 레벨 정보로 진전 불가)")

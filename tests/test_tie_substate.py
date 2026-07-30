@@ -68,5 +68,70 @@ class TestTieOpensSubstate(unittest.TestCase):
         self.assertGreaterEqual(a.cycle, 2)
 
 
+def indifferent_rule():
+    """'이 후보들은 순서가 상관없다' — blanket indifferent. 커널의 결정적
+    indifferent-selection --first 가 정렬순 첫 후보를 고르게 한다."""
+    return Production("prefer*probe*indifferent",
+                      [Cond("<s>", "probe", "yes"),
+                       Cond("<o1>", "kind", "probe"), Cond("<o2>", "kind", "probe")],
+                      [Action("<s>", "operator", "<o1>", "=", "<o2>")])
+
+
+def substate_resolver():
+    """TIE substate 안에서 부모에 preference 를 올리는 규칙 (SOAR 정석 selection space).
+    커널 테스트 tests/test_agent.py::tie_resolve_productions 와 같은 패턴."""
+    return Production("prefer*probe*from-substate",
+                      [Cond("<sub>", "impasse", "tie"),
+                       Cond("<sub>", "superstate", "<ss>"),
+                       Cond("<o1>", "name", "probe-b")],
+                      [Action("<ss>", "operator", "<o1>", "!")])       # require
+
+
+class TestTieResolution(unittest.TestCase):
+    def test_indifferent_rule_resolves_tie_without_substate(self):
+        """preference 지식이 있으면 DECIDE 에서 풀려 substate 가 아예 안 열린다."""
+        a = bare_agent(two_candidates() + [indifferent_rule()])
+        a.run(sink=NullSink(), max_cycles=2)
+        self.assertEqual(len(a.ag.stack), 1, "indifferent 로 풀렸는데 substate 가 열렸다")
+        self.assertIsNotNone(a.ag.stack[0].selected, "operator 가 선택되지 않았다")
+
+    def test_indifferent_selection_is_deterministic(self):
+        """§2-6: 같은 입력이면 같은 후보를 고른다."""
+        picks = []
+        for _ in range(3):
+            a = bare_agent(two_candidates() + [indifferent_rule()])
+            a.run(sink=NullSink(), max_cycles=2)
+            picks.append(a.ag.operator_name(a.ag.stack[0].selected))
+        self.assertEqual(len(set(picks)), 1, f"실행마다 다른 후보를 골랐다: {picks}")
+
+    def test_substate_preference_folds_back_and_resumes(self):
+        """substate 안 규칙이 부모에 preference 를 올리면 fold 되고 부모가 그 자리에서 재개된다."""
+        a = bare_agent(two_candidates() + [substate_resolver()])
+        a.run(sink=NullSink(), max_cycles=4)
+        self.assertEqual(len(a.ag.stack), 1, "impasse 가 풀렸는데 substate 가 남아 있다")
+        self.assertEqual(a.ag.operator_name(a.ag.stack[0].selected), "probe-b")
+
+
+class TestTieHonestStop(unittest.TestCase):
+    def test_unresolved_tie_does_not_descend(self):
+        """가릴 지식이 없으면 하강하지 않는다 — 하강은 '계층 정보 부족' 이라는 다른 막힘이다."""
+        a = bare_agent(two_candidates())
+        a.run(sink=NullSink(), max_cycles=10)
+        levels = [v for (_i, _a, v) in a.ag.wm.matching(attr="level")]
+        self.assertEqual(levels, [], f"TIE 미해소인데 계층 하강이 일어났다: {levels}")
+
+    def test_unresolved_tie_stops_before_max_cycles(self):
+        """fold↔TIE 진동이 없다 — 부모가 decidable 할 때만 fold 하므로 곧 정직하게 멈춘다."""
+        a = bare_agent(two_candidates())
+        a.run(sink=NullSink(), max_cycles=50)
+        self.assertLess(a.cycle, 50, f"진동으로 max_cycles 를 소진했다 (cycle={a.cycle})")
+
+    def test_unresolved_tie_produces_no_answer(self):
+        """정직한 종료 = 답 없이 끝난다. 임의 후보를 골라 답을 내지 않는다."""
+        a = bare_agent(two_candidates())
+        a.run(sink=NullSink(), max_cycles=10)
+        self.assertEqual(a.attempts, [])
+
+
 if __name__ == "__main__":
     unittest.main()
