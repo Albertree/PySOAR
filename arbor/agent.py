@@ -422,8 +422,14 @@ class ArborAgent:
                 self._emit_output()
                 if ended:
                     break
+            elif imp.name in ("TIE", "CONFLICT", "CONSTRAINT_FAILURE"):
+                # 후보가 여럿인데 가릴 preference 지식이 없다 → 정직한 impasse substate.
+                # (예전엔 여기서 run 이 죽어, 모든 규칙이 '후보 1개' 가 되도록 쓰여야 했다.)
+                self._open_impasse_substate(goal, imp, cands)
+                self.emit("apply", "phase", f"cycle {self.cycle} — APPLY (비어 있음 · 새 substate)")
+                self.emit("apply", "op-apply", "새 substate — 이 사이클 apply 는 비어 있음")
+                self._emit_output()
             else:
-                # tie/conflict/etc -- not expected in this (single-candidate) solver
                 self.emit("decide", "substate",
                           f"impasse {imp.name} (candidates={list(cands)}) — 미처리, 종료")
                 self._emit_output()
@@ -535,6 +541,28 @@ class ArborAgent:
                   highlight=[f"({sub.id} ^superstate {goal.id})", f"({sub.id} ^level {layer})"]
                             + [f"({sub.id} ^focus {c})" for c in lv]
                             + [f"({sub.id} ^to-observe yes)"])
+        return sub
+
+    def _open_impasse_substate(self, goal, imp, cands):
+        """TIE / CONFLICT / CONSTRAINT-FAILURE → impasse substate 생성.
+
+        커널 `create_substate`(soar/agent.py:204)가 ^impasse·^choices·^attribute·^item·
+        ^item-count 를 설치한다 — 커널 수정 0. 후보들은 ^item 으로 substate 에 노출되어
+        그 안의 preference 규칙이 부모에 preference 를 올릴 수 있다(SOAR 정석; 커널 테스트
+        tests/test_agent.py::tie_resolve_productions 가 쓰는 패턴).
+
+        중복 생성 가드는 두지 않는다: run 은 항상 stack[-1] 하나만 결정하므로(§run) substate 가
+        존재하는 동안 그 부모의 impasse 가 다시 결정될 경로가 없다. 진짜 위험인 fold↔TIE 진동은
+        '부모가 decidable 할 때만 fold' 로 막는다 (_fold_and_resume 호출부)."""
+        sub = self.ag.create_substate(goal, imp, "operator", list(cands))
+        word = next((v for (_i, _a, v) in self.ag.wm.matching(identifier=sub.id, attr="impasse")),
+                    imp.name.lower())
+        self.emit("decide", "substate",
+                  f"substate {sub.id} 생성 · {word} impasse @ {goal.id} "
+                  f"(후보 {len(cands)}개를 가를 preference 가 없음)",
+                  highlight=[f"({sub.id} ^superstate {goal.id})",
+                             f"({sub.id} ^impasse {word})"]
+                            + [f"({sub.id} ^item {c})" for c in cands])
         return sub
 
     def _fold_and_resume(self, goal, reason):
