@@ -24,10 +24,18 @@ def test_assembled_program_has_literal_size_not_pending():
         stack = []
         wm = []
     ag = _Ag()
-    # grid-skeleton 을 조상 substate 대신 직접 주입하도록 monkeypatch (_find_grid_skeleton)
+    # grid-skeleton 을 조상 substate 대신 직접 주입하도록 monkeypatch (_find_grid_skeleton).
+    # **반드시 복원한다**: 이 둘은 모듈 전역이라 복원하지 않으면 같은 프로세스의 이후 테스트가
+    # 망가진 verify operator 로 실제 솔버를 돌리게 되고(pair_cursor 가 늘 0, skeleton 이 늘 고정),
+    # test_op_transform·test_observe_agenda 처럼 솔버를 돌리는 테스트가 전체 실행에서만 실패해
+    # "새 실패 0" 게이트를 측정 불가능하게 만든다(2026-07-30 원인 규명).
+    _orig_skel, _orig_cursor = V._find_grid_skeleton, V.pair_cursor
     V._find_grid_skeleton = lambda a: json.dumps(sk)
     V.pair_cursor = lambda a: 0
-    out = json.loads(V._assemble_pair_program(ag, code))
+    try:
+        out = json.loads(V._assemble_pair_program(ag, code))
+    finally:
+        V._find_grid_skeleton, V.pair_cursor = _orig_skel, _orig_cursor
     parts = {s["call"]: s["args"] for s in out["body"]}
     assert parts["set_grid_size"]["size"] == PA.const({"height": 2, "width": 3})   # 출력 [[0,3,0],[0,0,0]] = 2x3
     assert parts["set_grid_color"]["color"] == PA.const([0, 3])                    # 색집합 {0,3}
