@@ -53,13 +53,6 @@ def index_arckg(root):
             "level": level, "edges": edges, "pixels": pixels}
 
 
-def _cursor(ag):
-    """관측 커서 = 현재 substate 의 ^cursor (한 노드). observe 가 이걸 ^focus 그룹 안에서
-    하나씩 옮기며 훑는다. (계층명 = ^level 대문자, 관측 대상 그룹 = ^focus, 커서 = ^cursor.)"""
-    sid = ag.stack[-1].id
-    return next((v for (i, a, v) in ag.wm if i == sid and a == "cursor"), None)
-
-
 def _op_arg(ag):
     """이번 적용의 **arg** = 현재 goal 에 선택된 operator 의 ^node.
 

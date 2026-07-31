@@ -58,9 +58,14 @@ def _op_observe(ag):
     idx, sid = ag.kg["idx"], ag.stack[-1].id
     f = _op_arg(ag)
     if f is None:
-        # arg(대상) 미정 → 관측할 것이 없다. 단, 이 계층이 이미 전부 관측된 상태로 진입했을 수
-        # 있으므로(재하강 등) 국면 전환은 확인한다. 아무것도 안 하면 변화 없음 → ONC impasse →
-        # arg-선택 substate.
+        # arg(대상) 미정 → 관측할 것이 없다. **이 분기는 방어적 코드일 뿐, "이미 전부 관측된
+        # 상태로 진입"(재하강 등)을 실제로 처리하지 못한다**: Task 7 이후 propose*observe 는
+        # unseen focus 노드가 있어야만 후보를 내므로, 전부 ^seen 이면 애초에 후보가 0개라 이
+        # operator 자체가 선택되지 않아 이 body 가 돌지 않는다 — 국면전환 없이 상태-무변화 →
+        # impasse → 하위 계층으로 하강해 버린다(실측: move/objc/flip/rota/easy 136개 태스크에서
+        # 이 분기 도달 0회). 그래도 남겨두는 건 저렴한 보험 — ^seen 은 ARCKG 전역 노드 id 에
+        # 찍히고 결코 지워지지 않으므로, 훗날 같은 계층에 재진입하는 경로가 생기면 그때는
+        # 실제로 여기가 걸린다.
         _close_observation_if_done(ag, sid, None)
         return
     node, lvl = idx["nodes"][f], idx["level"][f]

@@ -1,5 +1,6 @@
-import glob, json, os, shutil, unittest
+import glob, json, unittest
 from debugger.reports import program_report as pr
+from debugger.solve_cache import clear_cache
 
 
 def _load(tid):
@@ -16,9 +17,11 @@ class TestSolutionExprIntegration(unittest.TestCase):
     production 에선 정상 검증). solve 캐시는 각 테스트마다 버스트해 stale 캐시는 배제한다."""
 
     def setUp(self):
-        cache = os.path.join(os.path.dirname(os.path.abspath(pr.__file__)), "traces", ".solve_cache")
-        if os.path.isdir(cache):
-            shutil.rmtree(cache)                          # stale 캐시 배제(각 테스트 fresh solve)
+        # solve_cache 의 실제 경로 상수를 그대로 재사용(§Fix 2 — 예전엔 pr.__file__ 기준으로 경로를
+        # 손으로 재조립해 debugger/reports/traces/.solve_cache 라는 존재하지 않는 폴더를 가리켰고,
+        # rmtree 가 조용히 no-op 되어 stale 캐시를 계속 읽었다). clear_cache() 는 solve_cache 가 쓰는
+        # 진짜 _CACHE_DIR 을 지운다 — 각 테스트가 오염되지 않은 fresh solve 를 보게 한다.
+        clear_cache()
 
     def _html_or_skip(self, tid):
         html = pr.task_section(tid, _load(tid))

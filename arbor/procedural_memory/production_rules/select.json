@@ -1,6 +1,6 @@
 {
   "operator": "select",
-  "doc": "arg-선택 substate 안의 operator. observe/compare 가 arg 없이 걸린 impasse 를 푼다 — superstate 의 다음 대상을 preference(순서상 첫 미완료=a안)로 골라 super ^cursor/^cmp-active 세팅 → impasse 해소·pop. §1-3 탐색 자리",
+  "doc": "arg-선택 substate 안의 operator — 이제 compare 전용. compare 가 arg 없이 propose 되어 걸린 impasse 를 푼다: superstate 의 미완료 비교(^cmp 중 ^done 아직 no) 중 ^order 가 가장 낮은 것을 골라 superstate 에 ^cmp-active 로 세팅(미완료가 없으면 ^compared yes) → impasse 해소·pop. observe 는 더 이상 여기를 거치지 않는다 — arg 가 operator 에 ^node 로 실려 오고 preference 가 DECIDE 에서 직접 고른다.",
   "propose": [
     {
       "name": "propose*select",
