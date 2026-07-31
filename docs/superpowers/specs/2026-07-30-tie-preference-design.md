@@ -349,6 +349,32 @@ observe 70 회로 접히고 총 cycle 수가 크게 준다. **행동 보존이 �
 
 ---
 
+### 5-7. 실측 결과 (2026-07-31 전환 완료)
+
+기준선 = `95788fa`(Phase 1 직전), 전환 후 = `c524681`.
+
+| 항목 | 전환 전 | 전환 후 |
+|---|---|---|
+| `move` (주 게이트) | 60/60 | **60/60** |
+| `mov2` · `objc` · `flip` · `rota` | 60/60 · 8/8 · 24/24 · 36/36 | **동일 (회귀 0)** |
+| 결정성 `PYTHONHASHSEED` 0·1·2·3 | — | 4시드 모두 60/60 |
+| `move000a` cycle | 176 | **97** |
+| `move000a` operator | observe 70 · select 39 · compare 42 | **observe 20 · select 14 · compare 38** |
+| TIE substate 발생 | (해당 없음 — run 이 죽음) | **0** (preference 가 DECIDE 에서 해소) |
+| 전체 테스트 | 1 failed / 199 passed | **224 passed / 0 failed** |
+| `move` 총 소요 | 45s (0.75s/task) | 69s (1.15s/task) |
+
+`select` 은 이제 **compare 몫만** 발화한다(observe 는 arg 를 operator 에 싣고 preference 로 고름).
+문제별 cycle 수가 갈린다(§2-4): move000a·c = 97, move000b·d = 119.
+
+소요 1.5배는 후보 N개를 실제로 제안하는 구조적 비용이다(복잡도는 동일, 상수만 증가 — 리뷰 확인).
+단항 preference 로 바꾸기 전에는 이항 cross-product 로 N² 였고 move000a 한 문제가 155.9초였다.
+
+전체 테스트가 199→224 passed 로 는 것은 신규 테스트(+21)와 **전역 오염 수정**(`51496ee`) 때문이다:
+`test_literal_gridprops` 가 `verify` 모듈 함수를 복원 없이 monkeypatch 해 이후 모든 테스트가 망가진
+operator 로 솔버를 돌리고 있었다. 그 탓에 "사전 존재 실패"로 취급되던 2건이 실은 이 오염이었고,
+게이트 "새 실패 0" 이 측정 불가능한 상태였다.
+
 ## 6. 범위 밖 (후속)
 
 - **compare 전환** — `^cmp` agenda(`^cmp`/`^order`/`^done`)는 observe 의 `^focus` 와 구조가 달라
